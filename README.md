@@ -17,11 +17,13 @@
 
 ## 下载
 
-打包好的程序在 **[Releases](../../releases)** 页面。
+打包好的程序在 **[v1.0.0 Release](https://github.com/H-ZHOWEI/miaoshijicheng/releases/tag/v1.0.0)** 页面：
 
-> 为什么 exe 不放仓库：它体积 680MB（PyInstaller 把 scipy + scikit-learn 的数据文件全打进去了），超过 GitHub 单文件 100MB 的硬上限。所以走 Release 附件发布。
+**`miaoshijicheng-v1.0.0.exe`**（679 MB）
 
-下载后放到一个固定文件夹里双击即可，**数据文件会生成在 exe 同级目录**。
+下载后可以改名为 `喵时纪程.exe`，放到一个固定文件夹里双击即可。**数据文件会生成在 exe 同级目录**。
+
+> 为什么 exe 不放仓库：它体积 680MB（PyInstaller 把 scipy + scikit-learn 的数据文件全打进去了），超过 GitHub 单文件 100MB 的硬上限。所以走 Release 附件发布（附件单文件上限 2GB）。
 
 ## 快速开始
 
