@@ -1,0 +1,27 @@
+# ==== 个人数据（绝对不要上传）====
+work_events.csv
+contacts_departments.csv
+*.model
+event_classifier.model
+备份/
+backup/
+*.bak
+*.xlsx
+*.xls
+
+# ==== 构建产物 ====
+build/
+*.pyc
+*.pyo
+__pycache__/
+*.log
+
+# dist 里的 exe 有 600MB+，超出 GitHub 单文件上限，走 Release 发布
+dist/
+
+# ==== 编辑器 / 系统 ====
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+.DS_Store
