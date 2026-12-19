@@ -1,0 +1,9 @@
+{
+  "version": "2.0.2",
+  "download_url": "https://raw.githubusercontent.com/H-ZHOWEI/miaoshijicheng/main/dist/%E5%93%A8%E6%97%B6%E7%BA%AA%E7%A8%8B.exe",
+  "notes": "v2.0.2 新增自动备份保护：每次保存前后自动快照到 备份/自动备份，内容未变不重复备份；备份文件夹上限 500MB，超出自动删除最旧的备份；数据文件为空/丢失时启动会提示从最新备份一键恢复；保存改为原子写入防写坏。",
+  "sha256": "b31037b7f3568708e057cce76e661ef580e5faca8381a02dc5e2159cc206156f",
+  "size": 9827933,
+  "pub_date": "2026-12-19",
+  "mandatory": false
+}

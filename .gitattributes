@@ -11,3 +11,6 @@
 *.exe binary
 *.ico binary
 *.model binary
+
+# JSON 清单
+*.json text eol=lf

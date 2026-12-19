@@ -1,7 +1,7 @@
 {
   "name": "喵时纪程",
-  "description": "Windows 工作事件记录工具：按人按事记录、自动学习分类、按年月日筛选、导出 Excel。",
-  "version": "1.0.0",
+  "description": "Windows 工作事件记录工具：按人按事记录、自动学习分类、按年月日筛选、导出 Excel、自动备份、内置一键更新。",
+  "version": "2.0.2",
   "platforms": [
     "pc"
   ],
@@ -11,9 +11,10 @@
   "tags": [
     "事件记录",
     "分类",
-    "Excel"
+    "Excel",
+    "自动备份"
   ],
   "homepage": "https://github.com/H-ZHOWEI/miaoshijicheng",
-  "asset": "miaoshijicheng-v1.0.0.exe",
-  "release_date": "2026-11-14"
+  "asset": "dist/喵时纪程.exe",
+  "release_date": "2026-12-19"
 }

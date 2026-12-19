@@ -5,9 +5,14 @@ contacts_departments.csv
 event_classifier.model
 备份/
 backup/
+自动备份/
+dist/work_events.csv
+dist/contacts_departments.csv
+dist/event_classifier.model
 *.bak
 *.xlsx
 *.xls
+*.tmp
 
 # ==== 构建产物 ====
 build/
@@ -16,8 +21,7 @@ build/
 __pycache__/
 *.log
 
-# dist 里的 exe 有 600MB+，超出 GitHub 单文件上限，走 Release 发布
-dist/
+# dist/ 里的 喵时纪程.exe 与 version.json 需要提交（v2.0.0 起 exe 仅 ~9.4MB，可入仓库；个人数据文件仍由上面的规则排除）
 
 # ==== 编辑器 / 系统 ====
 .vscode/

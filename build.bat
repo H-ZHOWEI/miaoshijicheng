@@ -1,48 +1,19 @@
 @echo off
 chcp 65001 > nul
-:: 高级打包脚本 - 喵时纪程
-:: 注意：本脚本不会把 work_events.csv / contacts_departments.csv 打进 exe。
-:: 数据文件由程序在运行时从 exe 同级目录读写，打进去既没用、还会把个人记录泄露给下载者。
+:: 喵时纪程 打包脚本（地基优化版 v2.0.0）
+:: 说明：新版仅依赖 Python 标准库 + tkinter，无需 pandas/sklearn/scipy/numpy
+:: 打包前请确认已用 Python 3.8 64位 环境（含 tkinter），并已安装 PyInstaller
 
-:: 创建临时数据文件
-if not exist work_events.csv (
-    echo 日期,时间,联系人,联系人部门,事件描述,类型,备注 > work_events.csv
-)
-if not exist contacts_departments.csv (
-    echo 联系人,部门 > contacts_departments.csv
-)
+echo ======================================
+echo  喵时纪程 打包
+echo ======================================
+echo.
 
-echo 正在打包应用程序...
-pyinstaller --onefile --windowed --noconsole ^
---name "喵时纪程" ^
---icon=application-note.ico ^
---add-data "application-note.ico;." ^
---hidden-import "pandas" ^
---hidden-import "sklearn" ^
---hidden-import "sklearn.utils" ^
---hidden-import "sklearn.utils._weight_vector" ^
---hidden-import "sklearn.neighbors._typedefs" ^
---hidden-import "sklearn.neighbors._quad_tree" ^
---hidden-import "sklearn.tree._utils" ^
---hidden-import "sklearn.utils._cython_blas" ^
---hidden-import "sklearn.utils._sorting" ^
---hidden-import "joblib" ^
---hidden-import "tkcalendar" ^
---hidden-import "babel.numbers" ^
---hidden-import "scipy" ^
---hidden-import "numpy" ^
---hidden-import "sklearn.externals.array_api_compat" ^
---hidden-import "sklearn.externals.array_api_compat.numpy" ^
---hidden-import "sklearn.externals.array_api_compat.numpy.fft" ^
---hidden-import "sklearn.utils._array_api" ^
---hidden-import "sklearn.utils._param_validation" ^
---hidden-import "sklearn.utils._chunking" ^
---collect-all "sklearn.externals" ^
---collect-all "sklearn.utils" ^
---collect-all "scipy._lib" ^
-reminder_app.py
+:: 优先用 spec 打包（与验证时一致，参数最稳）
+pyinstaller --clean --noconfirm "喵时纪程.spec"
 
 if errorlevel 1 (
+    echo.
     echo 打包失败！
     pause
     exit /b 1
@@ -53,4 +24,9 @@ echo ======================================
 echo  构建完成！
 echo ======================================
 echo 可执行文件位于 dist\喵时纪程.exe
+echo.
+echo 打包后请做两件事：
+echo   1. 把新的 event_classifier.model / work_events.csv / contacts_departments.csv
+echo      复制到 dist\ （若数据有更新）
+echo   2. 重新计算 exe 的 sha256 与 size，回填 version.json
 pause
