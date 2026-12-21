@@ -1,9 +1,9 @@
 {
-  "version": "2.0.4",
+  "version": "2.0.5",
   "download_url": "https://raw.githubusercontent.com/H-ZHOWEI/miaoshijicheng/main/dist/%E5%93%A8%E6%97%B6%E7%BA%AA%E7%A8%8B.exe",
-  "notes": "v2.0.4 修复：启动检查更新偶发显示「网络不可达」的问题——清单请求每个源失败后自动重试2次，瞬时网络抖动不再直接判失败；静默检查失败改为中性提示并在30秒后自动重试一次，临时故障可自愈。",
-  "sha256": "92818b559efd8a7606075006c7dc5ea0c1b539ddf8c5fbea1900d83fa4ed1cb1",
-  "size": 11722032,
+  "notes": "v2.0.5 彻底解决「网络不可达」报错：网络不可用时不再报红/弹窗，只显示灰色中性提示并按30/60/120秒递增自动重试，网络恢复即自愈；新增 github.com/raw 可靠镜像。",
+  "sha256": "429b378c21d501651bc8ed0dedbe893c29c74d6d79efc6a456be37a643587540",
+  "size": 11721668,
   "pub_date": "2026-12-21",
   "mandatory": false
 }

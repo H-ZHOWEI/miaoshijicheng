@@ -31,6 +31,7 @@ def _manifest_urls():
     raw = "https://raw.githubusercontent.com/%s/%s/main/%s" % (REPO_OWNER, REPO_NAME, MANIFEST_PATH)
     return [
         raw,
+        "https://github.com/%s/%s/raw/main/%s" % (REPO_OWNER, REPO_NAME, MANIFEST_PATH),
         "https://ghproxy.net/" + raw,
         "https://gh-proxy.com/" + raw,
     ]
@@ -368,7 +369,8 @@ class UpdateController:
         self.manifest_url_override = None
         self._checking = False
         self._downloading = False
-        self._auto_retry_count = 0  # 启动静默检查失败后自动重试次数（最多 1 次，避免无限循环）
+        self._auto_retry_count = 0  # 网络失败后自动重试次数（递增间隔 30s/60s/120s，最多 3 次）
+        self._retry_delays = (30, 60, 120)
         self.header = None
         self.banner = None
         self.log_lines = []
@@ -418,6 +420,8 @@ class UpdateController:
         if self._checking or self._downloading:
             return
         self.check_btn.config(state="disabled")
+        # 手动点检查时，把自动重试计数归零，让本次点击立即发起一次检查
+        self._auto_retry_count = 0
         threading.Thread(target=self._do_check, args=(True,), daemon=True).start()
 
     def _do_check(self, manual):
@@ -425,23 +429,24 @@ class UpdateController:
         self._set_status("检查中…")
         info, src = fetch_manifest()
         self._checking = False
+        # 手动点过检查按钮的，无论成功失败都恢复按钮可用
+        if manual:
+            self.root.after(0, lambda: self.check_btn.config(state="normal"))
         if not info:
-            if manual:
-                # 手动点检查：明确给中文原因 + 重试入口（用户主动要反馈）
-                self._set_status("检查失败（网络不可达）", "#e67e22")
-                self.root.after(0, lambda: self._show_banner("检查更新失败", "无法连接到更新服务器，请稍后重试。",
-                                                              [("重试", self.check_manual), ("关闭", self.dismiss_banner)]))
+            # 网络暂时不可用：不报红、不弹窗，只在状态栏给中性提示，后台按递增间隔自动重试。
+            # 这样无论启动静默检查还是手动点检查，短暂断网/代理抖动都不会吓到用户，且网络一恢复就能自愈。
+            if self._auto_retry_count < len(self._retry_delays):
+                delay = self._retry_delays[self._auto_retry_count]
+                self._auto_retry_count += 1
+                self._set_status("暂无法检查更新 · %ds 后自动重试" % delay, "#95a5a6")
+                def _auto_retry():
+                    if self._checking or self._downloading:
+                        return  # 用户正在手动检查/下载，不打扰
+                    threading.Thread(target=self._do_check, args=(False,), daemon=True).start()
+                self.root.after(delay * 1000, _auto_retry)
             else:
-                # 启动静默检查：一次瞬时网络抖动不该 permanently 挂一个刺眼的橙字。
-                # 用中性提示，并延迟 30 秒自动重试一次（最多一次），让临时故障自愈。
-                self._set_status("暂无法检查更新 · 稍后自动重试", "#95a5a6")
-                if self._auto_retry_count < 1:
-                    self._auto_retry_count += 1
-                    def _auto_retry():
-                        if self._checking or self._downloading:
-                            return  # 用户正在手动检查/下载，不打扰
-                        threading.Thread(target=self._do_check, args=(False,), daemon=True).start()
-                    self.root.after(30000, _auto_retry)
+                # 重试次数用尽：安静地停在中性提示，不再骚扰用户；用户可随时手动点检查重新触发
+                self._set_status("暂无法检查更新 · 可稍后手动重试", "#95a5a6")
             return
         # 检查成功，重置自动重试计数
         self._auto_retry_count = 0

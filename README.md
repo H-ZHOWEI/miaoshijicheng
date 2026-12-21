@@ -21,7 +21,7 @@
 
 exe 直接放在仓库里，**点下面的链接即可下载**（约 9.4MB）：
 
-**👉 [下载 喵时纪程.exe（v2.0.4）](https://github.com/H-ZHOWEI/miaoshijicheng/raw/main/dist/%E5%93%A8%E6%97%B6%E7%BA%AA%E7%A8%8B.exe)**
+**👉 [下载 喵时纪程.exe（v2.0.5）](https://github.com/H-ZHOWEI/miaoshijicheng/raw/main/dist/%E5%93%A8%E6%97%B6%E7%BA%AA%E7%A8%8B.exe)**
 
 也可以直接把仓库 clone / 下载下来，用 `dist/喵时纪程.exe`。
 
@@ -47,7 +47,7 @@ exe 直接放在仓库里，**点下面的链接即可下载**（约 9.4MB）：
 
 ```
 ┌──────────────────────────────────────────────────────────┐
-│ 喵时纪程 ● v2.0.4  [检查更新]                              │
+│ 喵时纪程 ● v2.0.5  [检查更新]                              │
 │ ⓘ 启动时静默检查更新，发现新版在这里出横幅   [立即更新]…   │
 ├──────────────────────────────────────────────────────────┤
 │              喵时纪程 - 工作事件记录                       │
@@ -167,7 +167,7 @@ pyinstaller 喵时纪程.spec --noconfirm --clean
 ├── version.json                     # 更新清单（根目录一份，dist/ 下同步一份）
 ├── store.json                       # 软件商店配置
 ├── dist/
-│   ├── 喵时纪程.exe                  # 打包好的程序（v2.0.4，约 9.4MB）
+│   ├── 喵时纪程.exe                  # 打包好的程序（v2.0.5，约 9.4MB）
 │   └── version.json                 # 与根目录一致的更新清单
 ├── work_events.example.csv          # 事件表格式示例
 ├── contacts_departments.example.csv # 联系人表格式示例
