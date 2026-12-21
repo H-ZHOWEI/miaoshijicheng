@@ -2,8 +2,8 @@
   "version": "2.0.7",
   "download_url": "https://raw.githubusercontent.com/H-ZHOWEI/miaoshijicheng/main/dist/%E5%93%A8%E6%97%B6%E7%BA%AA%E7%A8%8B.exe",
   "notes": "v2.0.7 再次修复「检查更新」在开 Steam++ 等代理软件时仍显示“暂无法检查更新”的问题：查明根因是并发请求 4 个镜像 + 每源重试 3 次 + 8 秒超时，在代理环境下互相拖累全部超时。现对齐「喵想奇记」成熟策略——串行逐个尝试、第一个成功立即返回、超时放宽到 10 秒，实测 0.4 秒命中。失败时日志显示每个镜像的具体错误，便于定位。",
-  "sha256": "d1c3361ac6f23633f3ef007ab884dfe8843550efe68bc81ceaddfcce13288905",
-  "size": 9829612,
+  "sha256": "5b143deaf9ccdcce2ccf5cc529436bc30d2612dd7829371abb5578924d42464b",
+  "size": 9829839,
   "pub_date": "2026-12-21",
   "mandatory": false
 }

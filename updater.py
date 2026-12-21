@@ -118,14 +118,16 @@ def _source_name(u):
 
 
 def fetch_manifest(timeout=10):
-    """串行请求清单镜像（与「喵想奇记」成熟实现一致）：成功一个立即返回。
-    本机（开 Steam++ 等代理软件）实测并发多源会互相拖累导致全部超时；
-    串行 + 成功即返回既快又稳。返回 (info, source_name) 或 (None, None)。
-    诊断信息写入 _LAST_FETCH_ERRORS，供界面失败时显示具体原因。"""
+    """串行请求清单镜像，收集所有成功结果并按版本号取最高。
+    - 串行（而非并发）：开 Steam++ 等代理软件时，并发多源会互相拖累导致全部超时，是「一直无法检查」的根因。
+    - 取最高（而非第一个成功即返回）：刚发版时 raw/gh-proxy 的 CDN 缓存可能还是旧版本，
+      GitHub API 源无缓存、返回真实版本；取最高可避免被旧缓存误报「已是最新」，保证能升级到修复版。
+    返回 (info, source_name) 或 (None, None)。诊断信息写入 _LAST_FETCH_ERRORS。"""
     global _LAST_FETCH_ERRORS
     _LAST_FETCH_ERRORS = []
     stamp = str(int(time.time() * 1000))
     urls = [u + ("&" if "?" in u else "?") + "_t=" + stamp for u in _manifest_urls()]
+    results = {}  # source_name -> info
 
     for u in urls:
         name = _source_name(u)
@@ -141,11 +143,16 @@ def fetch_manifest(timeout=10):
                 info = json.loads(base64.b64decode(info.get("content", "")).decode("utf-8"))
             if "version" not in info:
                 raise ValueError("JSON 缺少 version 字段")
-            _LAST_FETCH_ERRORS.append("%s: 成功" % name)
-            return info, name
+            results[name] = info
+            _LAST_FETCH_ERRORS.append("%s: v%s" % (name, info.get("version")))
         except Exception as e:
             _LAST_FETCH_ERRORS.append("%s: %s: %s" % (name, type(e).__name__, str(e)[:80]))
-    return None, None
+
+    if not results:
+        return None, None
+    # 按版本号取最高（避免 CDN 旧缓存误报）
+    best_name = max(results.keys(), key=lambda n: parse_version(results[n]["version"]))
+    return results[best_name], best_name
 
 
 def _download_url_variants(download_url):
