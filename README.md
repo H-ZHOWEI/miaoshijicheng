@@ -21,7 +21,7 @@
 
 exe 直接放在仓库里，**点下面的链接即可下载**（约 9.4MB）：
 
-**👉 [下载 喵时纪程.exe（v2.0.5）](https://github.com/H-ZHOWEI/miaoshijicheng/raw/main/dist/%E5%93%A8%E6%97%B6%E7%BA%AA%E7%A8%8B.exe)**
+**👉 [下载 喵时纪程.exe（v2.0.6）](https://github.com/H-ZHOWEI/miaoshijicheng/raw/main/dist/%E5%93%A8%E6%97%B6%E7%BA%AA%E7%A8%8B.exe)**
 
 也可以直接把仓库 clone / 下载下来，用 `dist/喵时纪程.exe`。
 
@@ -47,7 +47,7 @@ exe 直接放在仓库里，**点下面的链接即可下载**（约 9.4MB）：
 
 ```
 ┌──────────────────────────────────────────────────────────┐
-│ 喵时纪程 ● v2.0.5  [检查更新]                              │
+│ 喵时纪程 ● v2.0.6  [检查更新]                              │
 │ ⓘ 启动时静默检查更新，发现新版在这里出横幅   [立即更新]…   │
 ├──────────────────────────────────────────────────────────┤
 │              喵时纪程 - 工作事件记录                       │
@@ -129,7 +129,7 @@ exe 直接放在仓库里，**点下面的链接即可下载**（约 9.4MB）：
 
 - 仓库根目录 `version.json` 是更新清单：`version` / `download_url` / `notes` / `sha256` / `size` / `pub_date` / `mandatory`
 - `download_url` 指向 `https://raw.githubusercontent.com/H-ZHOWEI/miaoshijicheng/main/dist/喵时纪程.exe`（URL 编码写法）
-- 客户端行为：顶部常驻版本号 +「检查更新」；启动 1.5 秒后后台静默检查；多镜像并发读取清单、按版本号取最高；下载走 1 字节 Range 探测 + 最多 5 路分段 + 镜像轮换 + MZ/size/SHA256 校验；安装时程序内 `os.rename` 旧 exe 为 `.bak` 再写新文件，失败还原不退出；装完询问「立即重启 / 稍后重启」，不自动关软件
+- 客户端行为：顶部常驻版本号 +「检查更新」；启动 1.5 秒后后台静默检查；多镜像并发读取清单（绕过系统代理直连优先，避免被本机代理拖慢）、按版本号取最高；下载走 1 字节 Range 探测 + 最多 5 路分段 + 镜像轮换 + MZ/size/SHA256 校验；安装时程序内 `os.rename` 旧 exe 为 `.bak` 再写新文件，失败还原不退出；装完询问「立即重启 / 稍后重启」，不自动关软件
 - **发版步骤**：改 `APP_VERSION` → 同版更新 `CHANGELOG.md` / `操作说明.md` / `README.md` → 打包 → 算 exe 的 sha256 与 size 写回根目录和 `dist/` 的 `version.json` → 提交推送 `dist/喵时纪程.exe` + 两份 `version.json` + 文档
 
 ## 从源码运行
@@ -167,7 +167,7 @@ pyinstaller 喵时纪程.spec --noconfirm --clean
 ├── version.json                     # 更新清单（根目录一份，dist/ 下同步一份）
 ├── store.json                       # 软件商店配置
 ├── dist/
-│   ├── 喵时纪程.exe                  # 打包好的程序（v2.0.5，约 9.4MB）
+│   ├── 喵时纪程.exe                  # 打包好的程序（v2.0.6，约 9.4MB）
 │   └── version.json                 # 与根目录一致的更新清单
 ├── work_events.example.csv          # 事件表格式示例
 ├── contacts_departments.example.csv # 联系人表格式示例

@@ -21,7 +21,7 @@ import random
 from collections import Counter, defaultdict
 
 # ---------------- 版本信息 ----------------
-APP_VERSION = "2.0.5"
+APP_VERSION = "2.0.6"
 
 # ---------------- 路径解析（兼容 PyInstaller 打包） ----------------
 def app_dir():

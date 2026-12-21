@@ -26,25 +26,53 @@ REPO_NAME = "miaoshijicheng"
 MANIFEST_PATH = "version.json"
 EXE_NAME = "喵时纪程.exe"
 
-# 清单候选地址（直连优先，后面国内代理；不用 jsDelivr）
+# 清单候选地址（gh-proxy 国内加速优先 → raw 直连 → GitHub API 兜底；不用 jsDelivr）
+# 关键：本机可能注入 HTTP_PROXY/HTTPS_PROXY 本地代理，默认 urlopen 会走它导致 27 秒超时。
+# 因此所有请求统一走 _open_url（先绕过代理直连、失败再回退系统代理），与「喵想奇记」一致。
 def _manifest_urls():
     raw = "https://raw.githubusercontent.com/%s/%s/main/%s" % (REPO_OWNER, REPO_NAME, MANIFEST_PATH)
     return [
+        "https://gh-proxy.com/" + raw,
         raw,
         "https://github.com/%s/%s/raw/main/%s" % (REPO_OWNER, REPO_NAME, MANIFEST_PATH),
-        "https://ghproxy.net/" + raw,
-        "https://gh-proxy.com/" + raw,
+        "https://api.github.com/repos/%s/%s/contents/%s" % (REPO_OWNER, REPO_NAME, MANIFEST_PATH),
     ]
 
 # 下载镜像模板：{url} 为原始 raw 直链
 _DOWNLOAD_MIRRORS = [
-    "{url}",
-    "https://ghproxy.net/{url}",
     "https://gh-proxy.com/{url}",
+    "{url}",
     "https://github.com/%s/%s/raw/main/{path}" % (REPO_OWNER, REPO_NAME),
+    "https://ghproxy.net/{url}",
 ]
 
 _UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) UpdateClient/2.0"
+
+# ---- 绕过系统代理的直连 opener（与喵想奇记一致，实测直连 0.1s vs 走代理 27s）----
+_OPENER_DIRECT = None
+
+
+def _get_direct_opener():
+    global _OPENER_DIRECT
+    if _OPENER_DIRECT is None:
+        _OPENER_DIRECT = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    return _OPENER_DIRECT
+
+
+def _open_url(url, timeout=10, headers=None, data=None):
+    """打开更新相关 URL：先绕过系统代理直连，失败再回退系统代理。
+    本机若被注入本地代理(VPN/WorkBuddy 代理)，默认 opener 会走它而卡到超时。"""
+    hdrs = {"User-Agent": _UA}
+    if headers:
+        hdrs.update(headers)
+    last_err = None
+    for opener in (_get_direct_opener(), urllib.request.build_opener()):
+        try:
+            req = urllib.request.Request(url, data=data, headers=hdrs)
+            return opener.open(req, timeout=timeout)
+        except Exception as e:
+            last_err = e
+    raise last_err
 
 
 def app_dir():
@@ -65,12 +93,14 @@ def parse_version(v):
 
 
 def _http_get(url, timeout=10, headers=None):
-    h = {"User-Agent": _UA}
+    h = {"Accept": "application/vnd.github+json"}
     if headers:
         h.update(headers)
-    req = urllib.request.Request(url, headers=h)
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    resp = _open_url(url, timeout=timeout, headers=h)
+    try:
         return resp.read(), dict(resp.headers)
+    finally:
+        resp.close()
 
 
 def fetch_manifest(timeout=8):
@@ -80,8 +110,8 @@ def fetch_manifest(timeout=8):
     results = {}
 
     def worker(u):
-        # 每个源重试 2 次：瞬时网络抖动（代理瞬断/DNS 抖动）不该直接判失败。
-        # 三个源并发、各自重试，整体只增加不到 1 秒，且都在后台线程不卡界面。
+        # 每个源重试 2 次：瞬时网络抖动不该直接判失败；都在后台线程不卡界面。
+        # 所有请求走 _open_url（直连优先），单次超时 8 秒，直连通常 <1 秒即返回。
         for attempt in range(3):
             try:
                 data, _ = _http_get(u, timeout=timeout)
@@ -89,6 +119,10 @@ def fetch_manifest(timeout=8):
                 if not text.startswith("{"):
                     return None  # 防止拿到 HTML 误判
                 info = json.loads(text)
+                # GitHub API contents 接口返回 base64 包裹的文件内容
+                if isinstance(info, dict) and info.get("encoding") == "base64":
+                    import base64
+                    info = json.loads(base64.b64decode(info.get("content", "")).decode("utf-8"))
                 if "version" not in info:
                     return None
                 return (u, info)
@@ -111,10 +145,12 @@ def fetch_manifest(timeout=8):
     best_url = max(results.keys(), key=lambda u: parse_version(results[u]["version"]))
     info = results[best_url]
     # 命中来源命名
-    if "ghproxy.net" in best_url:
+    if "gh-proxy.com" in best_url:
+        src = "gh-proxy 加速"
+    elif "ghproxy.net" in best_url:
         src = "ghproxy.net"
-    elif "gh-proxy.com" in best_url:
-        src = "gh-proxy.com"
+    elif "api.github.com" in best_url:
+        src = "GitHub API"
     else:
         src = "GitHub 直连"
     return info, src
@@ -135,8 +171,8 @@ def _download_url_variants(download_url):
 def head_probe(url, timeout=8):
     """HEAD 或 1 字节 Range 探测，返回 (是否支持, 总大小)"""
     try:
-        req = urllib.request.Request(url, headers={"User-Agent": _UA, "Range": "bytes=0-0"})
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        resp = _open_url(url, timeout=timeout, headers={"Range": "bytes=0-0"})
+        try:
             cr = resp.headers.get("Content-Range", "")
             total = None
             if "/" in cr:
@@ -148,6 +184,8 @@ def head_probe(url, timeout=8):
                 cl = resp.headers.get("Content-Length")
                 total = int(cl) if cl else None
             return True, total
+        finally:
+            resp.close()
     except Exception:
         return False, None
 
@@ -157,9 +195,11 @@ def _fetch_range(url, start, end, dest, retries=3):
     last = None
     for attempt in range(retries):
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": _UA, "Range": "bytes=%d-%d" % (start, end)})
-            with urllib.request.urlopen(req, timeout=30) as resp:
+            resp = _open_url(url, timeout=30, headers={"Range": "bytes=%d-%d" % (start, end)})
+            try:
                 data = resp.read()
+            finally:
+                resp.close()
             expected = end - start + 1
             if len(data) != expected:
                 raise IOError("分段长度不符 %d != %d" % (len(data), expected))
@@ -195,6 +235,23 @@ def download_file(download_url, dest_path, total_size, progress_cb=None, log_cb=
             log("命中下载镜像: %s" % u.split("/")[2])
             break
     if not base:
+        # Range 探测可能被部分 CDN 拒绝（返回 404/403），但不代表文件不可下载。
+        # 用第一个候选 + 清单已知的 size 直接走单流下载兜底，避免误判"不可达"。
+        log("Range 探测未通过，改用单流直连下载")
+        base = variants[0] if variants else download_url
+        try:
+            resp = _open_url(base, timeout=60)
+            code = resp.status if hasattr(resp, "status") else resp.getcode()
+            cl = resp.headers.get("Content-Length")
+            resp.close()
+            if cl:
+                total_size = int(cl)
+            if code and code < 400:
+                log("单流通道可用: %s" % base.split("/")[2])
+        except Exception as e:
+            log("单流探测失败: %s" % e)
+            return False
+    if not base:
         log("所有下载镜像均不可达")
         return False
 
@@ -209,17 +266,20 @@ def download_file(download_url, dest_path, total_size, progress_cb=None, log_cb=
     if not total_size or total_size <= 0:
         log("无法获取文件大小，改用单流下载")
         try:
-            with urllib.request.urlopen(urllib.request.Request(base, headers={"User-Agent": _UA}), timeout=60) as resp, \
-                    open(dest_path, "wb") as f:
-                total = 0
-                while True:
-                    chunk = resp.read(65536)
-                    if not chunk:
-                        break
-                    f.write(chunk)
-                    total += len(chunk)
-                    if total_size:
-                        prog(min(1.0, total / total_size))
+            resp = _open_url(base, timeout=60)
+            try:
+                with open(dest_path, "wb") as f:
+                    total = 0
+                    while True:
+                        chunk = resp.read(65536)
+                        if not chunk:
+                            break
+                        f.write(chunk)
+                        total += len(chunk)
+                        if total_size:
+                            prog(min(1.0, total / total_size))
+            finally:
+                resp.close()
             prog(1.0)
             return True
         except Exception as e:
