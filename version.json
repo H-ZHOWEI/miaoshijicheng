@@ -1,9 +1,9 @@
 {
-  "version": "2.0.7",
+  "version": "2.0.8",
   "download_url": "https://raw.githubusercontent.com/H-ZHOWEI/miaoshijicheng/main/dist/%E5%93%A8%E6%97%B6%E7%BA%AA%E7%A8%8B.exe",
-  "notes": "v2.0.7 再次修复「检查更新」在开 Steam++ 等代理软件时仍显示“暂无法检查更新”的问题：查明根因是并发请求 4 个镜像 + 每源重试 3 次 + 8 秒超时，在代理环境下互相拖累全部超时。现对齐「喵想奇记」成熟策略——串行逐个尝试、第一个成功立即返回、超时放宽到 10 秒，实测 0.4 秒命中。失败时日志显示每个镜像的具体错误，便于定位。",
-  "sha256": "5b143deaf9ccdcce2ccf5cc529436bc30d2612dd7829371abb5578924d42464b",
-  "size": 9829839,
+  "notes": "v2.0.8 根治「检查更新一直失败」的真正元凶：程序启动时 cleanup_old_mei() 把 Temp 里所有 _MEI 目录都删了，连当前正在运行的自己的解压目录也删掉，导致 _ssl.pyd/libssl 等文件丢失，所有 HTTPS 请求报 [Errno 2] No such file or directory。现已跳过本进程自身的 _MEIPASS 目录，只清理其他残留。修复后清单检查 4 个源全部正常返回最新版本。注意：v2.0.7 因该缺陷无法自动检查更新，需手动下载本版 exe 替换一次，之后即可自动更新。",
+  "sha256": "451b4a6ce58c6380b9d90bf3deba9c77360ffbbdcd257479c39f3fc6400ef3c8",
+  "size": 9830163,
   "pub_date": "2026-12-21",
   "mandatory": false
 }

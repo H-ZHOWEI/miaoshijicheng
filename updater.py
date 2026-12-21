@@ -146,7 +146,7 @@ def fetch_manifest(timeout=10):
             results[name] = info
             _LAST_FETCH_ERRORS.append("%s: v%s" % (name, info.get("version")))
         except Exception as e:
-            _LAST_FETCH_ERRORS.append("%s: %s: %s" % (name, type(e).__name__, str(e)[:80]))
+            _LAST_FETCH_ERRORS.append("%s: %s: %s" % (name, type(e).__name__, str(e)[:120]))
 
     if not results:
         return None, None
@@ -384,15 +384,27 @@ def install_new_exe(new_path, exe_path):
 
 
 def cleanup_old_mei():
-    """启动时清理历史残留 _MEI 目录（PyInstaller onefile 会堆到 GB 级）"""
+    """启动时清理历史残留 _MEI 目录（PyInstaller onefile 会堆到 GB 级）。
+
+    关键：必须跳过当前进程正在使用的解压目录（sys._MEIPASS）！
+    否则会把本进程的 _ssl.pyd / libssl 等文件删掉，导致后续所有 HTTPS 请求
+    报 `URLError: [Errno 2] No such file or directory: ...\\Temp\\_MEIxxxxx\\...`，
+    这正是「检查更新一直失败」的真正根因。只清理其他残留目录。"""
     import tempfile
     import shutil
     base = tempfile.gettempdir()
+    cur = getattr(sys, "_MEIPASS", None)
+    try:
+        cur_norm = os.path.normcase(os.path.abspath(cur)) if cur else None
+    except Exception:
+        cur_norm = None
     try:
         for name in os.listdir(base):
             if name.startswith("_MEI") and name[4:].isdigit():
                 p = os.path.join(base, name)
                 try:
+                    if cur_norm and os.path.normcase(os.path.abspath(p)) == cur_norm:
+                        continue  # 跳过本进程自己的解压目录
                     shutil.rmtree(p, ignore_errors=True)
                 except Exception:
                     pass
