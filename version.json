@@ -1,9 +1,9 @@
 {
-  "version": "2.0.6",
+  "version": "2.0.7",
   "download_url": "https://raw.githubusercontent.com/H-ZHOWEI/miaoshijicheng/main/dist/%E5%93%A8%E6%97%B6%E7%BA%AA%E7%A8%8B.exe",
-  "notes": "v2.0.6 根治「检查更新」一直显示“暂无法检查更新”的问题：旧版默认 urlopen 走了系统注入的本地代理(HTTP_PROXY)导致清单请求卡 27 秒超时；现改为绕过代理直连优先 + gh-proxy 加速镜像 + GitHub API 兜底，实测检查从 27 秒降到 1 秒内，并保留 2.0.5 的递增自动重试机制。",
-  "sha256": "be54653e441aebd90a09dde39a6f510881a53603951b384ba4144860b4020dc4",
-  "size": 9828830,
+  "notes": "v2.0.7 再次修复「检查更新」在开 Steam++ 等代理软件时仍显示“暂无法检查更新”的问题：查明根因是并发请求 4 个镜像 + 每源重试 3 次 + 8 秒超时，在代理环境下互相拖累全部超时。现对齐「喵想奇记」成熟策略——串行逐个尝试、第一个成功立即返回、超时放宽到 10 秒，实测 0.4 秒命中。失败时日志显示每个镜像的具体错误，便于定位。",
+  "sha256": "d1c3361ac6f23633f3ef007ab884dfe8843550efe68bc81ceaddfcce13288905",
+  "size": 9829612,
   "pub_date": "2026-12-21",
   "mandatory": false
 }

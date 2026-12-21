@@ -103,57 +103,49 @@ def _http_get(url, timeout=10, headers=None):
         resp.close()
 
 
-def fetch_manifest(timeout=8):
-    """并发请求所有清单镜像，按版本号取最高。返回 (info, source_name) 或 (None, None)"""
+# 最近一次清单检查的诊断信息（每个镜像的结果），供界面失败时展示具体原因。
+_LAST_FETCH_ERRORS = []
+
+
+def _source_name(u):
+    if "gh-proxy.com" in u:
+        return "gh-proxy 加速"
+    if "ghproxy.net" in u:
+        return "ghproxy.net"
+    if "api.github.com" in u:
+        return "GitHub API"
+    return "GitHub 直连"
+
+
+def fetch_manifest(timeout=10):
+    """串行请求清单镜像（与「喵想奇记」成熟实现一致）：成功一个立即返回。
+    本机（开 Steam++ 等代理软件）实测并发多源会互相拖累导致全部超时；
+    串行 + 成功即返回既快又稳。返回 (info, source_name) 或 (None, None)。
+    诊断信息写入 _LAST_FETCH_ERRORS，供界面失败时显示具体原因。"""
+    global _LAST_FETCH_ERRORS
+    _LAST_FETCH_ERRORS = []
     stamp = str(int(time.time() * 1000))
     urls = [u + ("&" if "?" in u else "?") + "_t=" + stamp for u in _manifest_urls()]
-    results = {}
 
-    def worker(u):
-        # 每个源重试 2 次：瞬时网络抖动不该直接判失败；都在后台线程不卡界面。
-        # 所有请求走 _open_url（直连优先），单次超时 8 秒，直连通常 <1 秒即返回。
-        for attempt in range(3):
-            try:
-                data, _ = _http_get(u, timeout=timeout)
-                text = data.decode("utf-8-sig", "ignore").strip()
-                if not text.startswith("{"):
-                    return None  # 防止拿到 HTML 误判
-                info = json.loads(text)
-                # GitHub API contents 接口返回 base64 包裹的文件内容
-                if isinstance(info, dict) and info.get("encoding") == "base64":
-                    import base64
-                    info = json.loads(base64.b64decode(info.get("content", "")).decode("utf-8"))
-                if "version" not in info:
-                    return None
-                return (u, info)
-            except Exception:
-                if attempt < 2:
-                    time.sleep(0.5 * (attempt + 1))
-        return None
-
-    with ThreadPoolExecutor(max_workers=len(urls)) as ex:
-        futs = [ex.submit(worker, u) for u in urls]
-        for f in as_completed(futs):
-            r = f.result()
-            if r:
-                u, info = r
-                results[u] = info
-
-    if not results:
-        return None, None
-    # 按版本号取最高
-    best_url = max(results.keys(), key=lambda u: parse_version(results[u]["version"]))
-    info = results[best_url]
-    # 命中来源命名
-    if "gh-proxy.com" in best_url:
-        src = "gh-proxy 加速"
-    elif "ghproxy.net" in best_url:
-        src = "ghproxy.net"
-    elif "api.github.com" in best_url:
-        src = "GitHub API"
-    else:
-        src = "GitHub 直连"
-    return info, src
+    for u in urls:
+        name = _source_name(u)
+        try:
+            data, _ = _http_get(u, timeout=timeout)
+            text = data.decode("utf-8-sig", "ignore").strip()
+            if not text.startswith("{"):
+                raise ValueError("响应不是 JSON（可能被网关拦截）")
+            info = json.loads(text)
+            # GitHub API contents 接口返回 base64 包裹的文件内容
+            if isinstance(info, dict) and info.get("encoding") == "base64":
+                import base64
+                info = json.loads(base64.b64decode(info.get("content", "")).decode("utf-8"))
+            if "version" not in info:
+                raise ValueError("JSON 缺少 version 字段")
+            _LAST_FETCH_ERRORS.append("%s: 成功" % name)
+            return info, name
+        except Exception as e:
+            _LAST_FETCH_ERRORS.append("%s: %s: %s" % (name, type(e).__name__, str(e)[:80]))
+    return None, None
 
 
 def _download_url_variants(download_url):
@@ -494,7 +486,13 @@ class UpdateController:
             self.root.after(0, lambda: self.check_btn.config(state="normal"))
         if not info:
             # 网络暂时不可用：不报红、不弹窗，只在状态栏给中性提示，后台按递增间隔自动重试。
-            # 这样无论启动静默检查还是手动点检查，短暂断网/代理抖动都不会吓到用户，且网络一恢复就能自愈。
+            # 把每个镜像的具体失败原因写进日志行，方便定位（不再笼统一句"无法检查"）。
+            detail = " | ".join(_LAST_FETCH_ERRORS) if _LAST_FETCH_ERRORS else "无诊断信息"
+            self._log("检查失败: " + detail)
+            if manual:
+                self.root.after(0, lambda: self._show_banner(
+                    "检查更新失败", "所有更新源均不可用：\n%s\n\n请检查网络或代理软件（如 Steam++）后重试。" % detail,
+                    [("重试", self.check_manual), ("关闭", self.dismiss_banner)]))
             if self._auto_retry_count < len(self._retry_delays):
                 delay = self._retry_delays[self._auto_retry_count]
                 self._auto_retry_count += 1
