@@ -383,21 +383,35 @@ def install_new_exe(new_path, exe_path):
         return False, "安装失败: %s（已还原原程序）" % e
 
 
+# 只清理「启动超过 1 小时」的 _MEI 残留目录；最近 1 小时内创建的可能是
+# 其他正在运行的实例（用户双击开了多个窗口），不能删，否则会误伤对方。
+_MEI_KEEP_SECONDS = 3600
+
+# 喵时纪程打包时把 application-note.ico 放进解压目录，可用它识别「这是我们自己的 _MEI」；
+# 绝不能去删别的软件（喵想奇记/喵踪时录/...）的 _MEI 目录，否则会破坏正在运行的其他软件。
+_MEI_MARKER = "application-note.ico"
+
+
 def cleanup_old_mei():
     """启动时清理历史残留 _MEI 目录（PyInstaller onefile 会堆到 GB 级）。
 
-    关键：必须跳过当前进程正在使用的解压目录（sys._MEIPASS）！
-    否则会把本进程的 _ssl.pyd / libssl 等文件删掉，导致后续所有 HTTPS 请求
-    报 `URLError: [Errno 2] No such file or directory: ...\\Temp\\_MEIxxxxx\\...`，
-    这正是「检查更新一直失败」的真正根因。只清理其他残留目录。"""
+    三条红线：
+    1) 跳过当前进程正在使用的解压目录（sys._MEIPASS）——否则会删掉本进程的
+       _ssl.pyd / libssl 等文件，导致后续所有 HTTPS 请求报
+       `URLError: [Errno 2] No such file or directory: ...\\Temp\\_MEIxxxxx\\...`，
+       这正是「检查更新一直失败」的真正根因。
+    2) 只清「带本程序标记文件 application-note.ico」的目录——其他软件的 _MEI 一个都不能碰。
+    3) 只清创建超过 1 小时的目录——避免误删另一个刚启动、正在运行的实例。"""
     import tempfile
     import shutil
+    import time as _time
     base = tempfile.gettempdir()
     cur = getattr(sys, "_MEIPASS", None)
     try:
         cur_norm = os.path.normcase(os.path.abspath(cur)) if cur else None
     except Exception:
         cur_norm = None
+    now = _time.time()
     try:
         for name in os.listdir(base):
             if name.startswith("_MEI") and name[4:].isdigit():
@@ -405,6 +419,13 @@ def cleanup_old_mei():
                 try:
                     if cur_norm and os.path.normcase(os.path.abspath(p)) == cur_norm:
                         continue  # 跳过本进程自己的解压目录
+                    if not os.path.exists(os.path.join(p, _MEI_MARKER)):
+                        continue  # 不是喵时纪程的目录，绝不碰（可能是别的运行中的软件）
+                    try:
+                        if now - os.path.getmtime(p) < _MEI_KEEP_SECONDS:
+                            continue  # 最近 1 小时内创建的，可能是其他正在运行的实例
+                    except Exception:
+                        pass
                     shutil.rmtree(p, ignore_errors=True)
                 except Exception:
                     pass

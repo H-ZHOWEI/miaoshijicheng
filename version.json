@@ -1,9 +1,9 @@
 {
-  "version": "2.0.8",
+  "version": "2.0.9",
   "download_url": "https://raw.githubusercontent.com/H-ZHOWEI/miaoshijicheng/main/dist/%E5%93%A8%E6%97%B6%E7%BA%AA%E7%A8%8B.exe",
-  "notes": "v2.0.8 根治「检查更新一直失败」的真正元凶：程序启动时 cleanup_old_mei() 把 Temp 里所有 _MEI 目录都删了，连当前正在运行的自己的解压目录也删掉，导致 _ssl.pyd/libssl 等文件丢失，所有 HTTPS 请求报 [Errno 2] No such file or directory。现已跳过本进程自身的 _MEIPASS 目录，只清理其他残留。修复后清单检查 4 个源全部正常返回最新版本。注意：v2.0.7 因该缺陷无法自动检查更新，需手动下载本版 exe 替换一次，之后即可自动更新。",
-  "sha256": "451b4a6ce58c6380b9d90bf3deba9c77360ffbbdcd257479c39f3fc6400ef3c8",
-  "size": 9830163,
+  "notes": "v2.0.9 在 v2.0.8 根治「检查更新一直失败」的基础上，把清理临时解压目录(_MEI) 的规则收紧为三条红线：①只清理带本程序标记文件(application-note.ico)的目录，绝不碰喵想奇记等其他软件的临时目录；②只清理创建超过 1 小时的残留，不会误删同时打开的其他窗口；③永远跳过当前进程自己的解压目录。v2.0.8 修复了启动时误删自身解压目录导致 HTTPS 报 Errno 2 的真因。注意：v2.0.7 及更早因该缺陷无法自动检查更新，需手动下载本版 exe 替换一次，之后即可自动更新。",
+  "sha256": "8f7a1d454a324f2bee95be22fdedd9f2b60cb1213ac8a2a7ec92016775f92fb7",
+  "size": 9830393,
   "pub_date": "2026-12-21",
   "mandatory": false
 }
