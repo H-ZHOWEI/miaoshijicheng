@@ -79,17 +79,22 @@ def fetch_manifest(timeout=8):
     results = {}
 
     def worker(u):
-        try:
-            data, _ = _http_get(u, timeout=timeout)
-            text = data.decode("utf-8-sig", "ignore").strip()
-            if not text.startswith("{"):
-                return None  # 防止拿到 HTML 误判
-            info = json.loads(text)
-            if "version" not in info:
-                return None
-            return (u, info)
-        except Exception:
-            return None
+        # 每个源重试 2 次：瞬时网络抖动（代理瞬断/DNS 抖动）不该直接判失败。
+        # 三个源并发、各自重试，整体只增加不到 1 秒，且都在后台线程不卡界面。
+        for attempt in range(3):
+            try:
+                data, _ = _http_get(u, timeout=timeout)
+                text = data.decode("utf-8-sig", "ignore").strip()
+                if not text.startswith("{"):
+                    return None  # 防止拿到 HTML 误判
+                info = json.loads(text)
+                if "version" not in info:
+                    return None
+                return (u, info)
+            except Exception:
+                if attempt < 2:
+                    time.sleep(0.5 * (attempt + 1))
+        return None
 
     with ThreadPoolExecutor(max_workers=len(urls)) as ex:
         futs = [ex.submit(worker, u) for u in urls]
@@ -363,6 +368,7 @@ class UpdateController:
         self.manifest_url_override = None
         self._checking = False
         self._downloading = False
+        self._auto_retry_count = 0  # 启动静默检查失败后自动重试次数（最多 1 次，避免无限循环）
         self.header = None
         self.banner = None
         self.log_lines = []
@@ -420,11 +426,25 @@ class UpdateController:
         info, src = fetch_manifest()
         self._checking = False
         if not info:
-            self._set_status("检查失败（网络不可达）", "#e67e22")
             if manual:
+                # 手动点检查：明确给中文原因 + 重试入口（用户主动要反馈）
+                self._set_status("检查失败（网络不可达）", "#e67e22")
                 self.root.after(0, lambda: self._show_banner("检查更新失败", "无法连接到更新服务器，请稍后重试。",
                                                               [("重试", self.check_manual), ("关闭", self.dismiss_banner)]))
+            else:
+                # 启动静默检查：一次瞬时网络抖动不该 permanently 挂一个刺眼的橙字。
+                # 用中性提示，并延迟 30 秒自动重试一次（最多一次），让临时故障自愈。
+                self._set_status("暂无法检查更新 · 稍后自动重试", "#95a5a6")
+                if self._auto_retry_count < 1:
+                    self._auto_retry_count += 1
+                    def _auto_retry():
+                        if self._checking or self._downloading:
+                            return  # 用户正在手动检查/下载，不打扰
+                        threading.Thread(target=self._do_check, args=(False,), daemon=True).start()
+                    self.root.after(30000, _auto_retry)
             return
+        # 检查成功，重置自动重试计数
+        self._auto_retry_count = 0
         self.info, self.source = info, src
         online = info.get("version", "0")
         self._set_status("线上版本 v%s · 来源 %s" % (online, src))
