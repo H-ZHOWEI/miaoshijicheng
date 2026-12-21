@@ -21,7 +21,7 @@ import random
 from collections import Counter, defaultdict
 
 # ---------------- 版本信息 ----------------
-APP_VERSION = "2.0.2"
+APP_VERSION = "2.0.3"
 
 # ---------------- 路径解析（兼容 PyInstaller 打包） ----------------
 def app_dir():
@@ -886,12 +886,6 @@ class WorkEventRecorder:
             self.month_var.set(self.current_date[5:7])
             self.day_var.set(self.current_date[8:10])
             self.filter_events()
-            if not self.tree.get_children() and self.events:
-                all_dates = sorted(set(e["日期"] for e in self.events if e.get("日期")))
-                if all_dates:
-                    latest = all_dates[-1]
-                    self.year_var.set(latest[:4]); self.month_var.set(latest[5:7]); self.day_var.set(latest[8:10])
-                    self.filter_events()
         self.root.after(60000, self.check_date_update)
 
     def open_contact_manager(self):
@@ -1059,7 +1053,13 @@ class WorkEventRecorder:
     def display_events(self, events=None):
         for item in self.tree.get_children():
             self.tree.delete(item)
-        for e in (events if events is not None else self.events):
+        rows = events if events is not None else self.events
+        if not rows and self.events:
+            # 筛选结果为空但库里有数据：给出明确提示，避免误以为记录丢失
+            self.tree.insert("", tk.END, values=(
+                "（该日期暂无记录）", "", "", "", "历史记录请用上方按年/月/日筛选器或下拉框查看", "", ""))
+            return
+        for e in rows:
             self.tree.insert("", tk.END, values=(e.get("日期", ""), e.get("时间", ""), e.get("联系人", ""),
                                                   e.get("联系人部门", ""), e.get("事件描述", ""),
                                                   e.get("类型", "其他"), e.get("备注", "")))
@@ -1103,18 +1103,12 @@ class WorkEventRecorder:
     def show_today_events(self):
         if self.date_locked:
             return
+        # 始终显示今天：今天没有记录就保持空列表，不再自动跳到最近有记录的日期。
+        # 想看历史请用筛选器（按年/月/日）或下拉框选择。
         today = datetime.datetime.now().strftime("%Y年%m月%d日")
         self.year_var.set(today[:4]); self.month_var.set(today[5:7]); self.day_var.set(today[8:10])
         self.filter_type_var.set("全部")
         self.filter_events()
-        # 若今天没有记录（例如数据停在几个月前），自动回退到最近有记录的日期，
-        # 避免打开软件看到空白，误以为记录丢失
-        if not self.tree.get_children() and self.events:
-            all_dates = sorted(set(e["日期"] for e in self.events if e.get("日期")))
-            if all_dates:
-                latest = all_dates[-1]
-                self.year_var.set(latest[:4]); self.month_var.set(latest[5:7]); self.day_var.set(latest[8:10])
-                self.filter_events()
 
     def export_to_excel(self):
         if not self.events:
