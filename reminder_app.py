@@ -21,7 +21,7 @@ import random
 from collections import Counter, defaultdict
 
 # ---------------- 版本信息 ----------------
-APP_VERSION = "2.0.9"
+APP_VERSION = "2.0.10"
 
 # ---------------- 路径解析（兼容 PyInstaller 打包） ----------------
 def app_dir():
@@ -1182,6 +1182,21 @@ class WorkEventRecorder:
 
 
 if __name__ == "__main__":
+    # 单实例：同一时间只允许运行一个窗口。更新重启场景由 updater 内部等待旧进程退出。
+    try:
+        import updater as _single
+        _ok, _why = _single.acquire_single_instance()
+        if not _ok:
+            _single.focus_existing_window()
+            _tmp = tk.Tk()
+            _tmp.withdraw()
+            messagebox.showinfo("喵时纪程", "喵时纪程已经在运行中，不能同时打开两个。\n已将已打开的窗口切换到前台。")
+            _tmp.destroy()
+            sys.exit(0)
+    except SystemExit:
+        raise
+    except Exception:
+        pass  # 单实例检测失败时保守放行
     root = tk.Tk()
     app = WorkEventRecorder(root)
     root.mainloop()

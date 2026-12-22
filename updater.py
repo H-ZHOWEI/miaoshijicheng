@@ -433,6 +433,80 @@ def cleanup_old_mei():
         pass
 
 
+# ---------------- 单实例锁 ----------------
+# 同一时间只允许运行一个喵时纪程窗口：避免两个实例互删 _MEI 临时目录、
+# 抢占同一份数据文件写入。用 Windows 命名互斥量实现——进程退出时系统
+# 自动释放，不怕崩溃后残留锁文件把软件锁死。
+_SINGLE_INSTANCE_NAME = "Local\\MiaoShiJiCheng_SingleInstance_v1"
+_instance_mutex_handle = None   # 全局持有句柄，防止被 GC 关闭导致锁失效
+_ERROR_ALREADY_EXISTS = 183
+_WAIT_OBJECT_0 = 0
+_WAIT_ABANDONED = 0x80   # 旧进程被 os._exit 强杀时互斥量处于「被放弃」态，等待者收到此值，
+                          # 表示已成功接管所有权（对我们同样算获得锁成功）
+
+
+def acquire_single_instance(restart_wait_ms=20000):
+    """获取单实例锁。返回 (ok, reason)：
+      ok=True  -> 本进程为唯一实例，锁持有至进程退出
+      ok=False -> 已有实例在运行（或更新重启等待超时），调用方应提示并退出
+    更新重启场景（环境变量 MSJC_RESTARTING=1）会等待旧进程退出后接管锁，
+    否则新进程会被误判为「重复打开第二个」而无法完成更新。"""
+    global _instance_mutex_handle
+    if sys.platform != "win32":
+        return True, ""
+    try:
+        import ctypes
+        from ctypes import wintypes
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.CreateMutexW.restype = wintypes.HANDLE
+        kernel32.CreateMutexW.argtypes = [wintypes.LPVOID, wintypes.BOOL, wintypes.LPCWSTR]
+        kernel32.WaitForSingleObject.restype = wintypes.DWORD
+        kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+        kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+
+        h = kernel32.CreateMutexW(None, True, _SINGLE_INSTANCE_NAME)
+        if ctypes.get_last_error() == _ERROR_ALREADY_EXISTS:
+            # 已有实例持有锁
+            if os.environ.get("MSJC_RESTARTING") == "1":
+                # 更新重启：旧进程 quit 后由 3 秒 os._exit 兜底退出，
+                # 等待它真正退出、系统释放互斥量后接管所有权。
+                wait_r = kernel32.WaitForSingleObject(h, restart_wait_ms)
+                if wait_r in (_WAIT_OBJECT_0, _WAIT_ABANDONED):
+                    _instance_mutex_handle = h
+                    os.environ.pop("MSJC_RESTARTING", None)
+                    return True, ""
+                kernel32.CloseHandle(h)
+                return False, "等待旧版本退出超时"
+            kernel32.CloseHandle(h)
+            return False, "已有实例"
+        # 本进程创建并持有互斥量（不 ReleaseMutex，进程退出时系统自动释放）
+        _instance_mutex_handle = h
+        os.environ.pop("MSJC_RESTARTING", None)
+        return True, ""
+    except Exception:
+        # 极端情况下拿不到锁也保守放行，避免把用户锁在门外打不开软件
+        return True, ""
+
+
+def focus_existing_window():
+    """重复打开时把已运行的窗口激活到前台，给出直观反馈。"""
+    if sys.platform != "win32":
+        return
+    try:
+        import ctypes
+        u32 = ctypes.windll.user32
+        u32.FindWindowW.restype = ctypes.c_void_p
+        u32.FindWindowW.argtypes = [ctypes.c_wchar_p, ctypes.c_wchar_p]
+        u32.ShowWindow.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        u32.SetForegroundWindow.argtypes = [ctypes.c_void_p]
+        hwnd = u32.FindWindowW(None, "喵时纪程 - 工作事件记录")
+        if hwnd:
+            u32.ShowWindow(ctypes.c_void_p(hwnd), 9)   # SW_RESTORE
+            u32.SetForegroundWindow(ctypes.c_void_p(hwnd))
+    except Exception:
+        pass
+
+
 def restart_app():
     """重启：剔除 PyInstaller 环境变量，设 RESET，quit 后 3 秒 os._exit 兜底"""
     exe_path = sys.executable
@@ -440,6 +514,9 @@ def restart_app():
     for k in ["_MEIPASS2", "_PYI_APPLICATION_HOME_DIR", "_PYI_ARCHIVE_FILE"]:
         env.pop(k, None)
     env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
+    # 标记这是「更新重启」：新进程启动时需等待旧进程退出释放单实例锁，
+    # 否则会被误判成「重复打开第二个」而退出，导致更新后打不开。
+    env["MSJC_RESTARTING"] = "1"
     try:
         subprocess.Popen([exe_path], env=env, cwd=app_dir())
     except Exception:
