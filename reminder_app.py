@@ -19,9 +19,10 @@ import pickle
 import math
 import random
 from collections import Counter, defaultdict
+import monthly_review
 
 # ---------------- 版本信息 ----------------
-APP_VERSION = "2.0.10"
+APP_VERSION = "2.1.0"
 
 # ---------------- 路径解析（兼容 PyInstaller 打包） ----------------
 def app_dir():
@@ -756,6 +757,7 @@ class WorkEventRecorder:
                         command=self.toggle_date_lock, style="Accent.TCheckbutton").pack(side=tk.LEFT, padx=(0, 10))
         ttk.Button(control_frame, text="刷新到今天", command=self.refresh_to_today, style="Accent.TButton").pack(side=tk.LEFT, padx=(0, 10))
         ttk.Button(control_frame, text="联系人管理", command=self.open_contact_manager, style="Accent.TButton").pack(side=tk.LEFT, padx=(0, 10))
+        ttk.Button(control_frame, text="月末自评", command=self.open_monthly_review, style="Accent.TButton").pack(side=tk.LEFT, padx=(0, 10))
         ttk.Button(control_frame, text="评估模型", command=self.evaluate_model, style="Accent.TButton").pack(side=tk.RIGHT, padx=5)
 
         input_frame = ttk.LabelFrame(main_frame, text="新增事件", padding="10")
@@ -890,6 +892,9 @@ class WorkEventRecorder:
 
     def open_contact_manager(self):
         ContactManager(self.root, self)
+
+    def open_monthly_review(self):
+        monthly_review.open_monthly_review(self.root, self)
 
     def toggle_date_lock(self):
         self.date_locked = self.lock_var.get()
