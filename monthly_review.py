@@ -13,6 +13,8 @@ import tkinter as tk
 from tkinter import ttk, messagebox
 from collections import Counter, defaultdict
 
+import summary_gen
+
 # 考核表 5 个类别（顺序与考核表一致），每类满分 6 分，合计 30 分
 CATEGORIES = [
     ("硬件维护", "全公司电脑、打印机等基本故障维护"),
@@ -169,39 +171,15 @@ def suggest_score(count, active_days):
     return 6.0
 
 
-def build_summary(year, month, data):
-    """生成 200 字以内的「工作陈述」草稿，严格不超 SUMMARY_LIMIT 字。"""
-    stats = data["stats"]
-    total = data["total"]
-    active_days = len(data["all_days"])
-    month_str = "%d年%d月" % (year, month)
-    if total == 0:
-        return "本月暂无工作记录。"
+def build_summary(year, month, data, mode="compact"):
+    """生成「工作陈述」草稿：依据本月每条记录的「事件描述」「备注」归纳成段。
 
-    ordered = [name for name, _ in CATEGORIES if stats[name]["count"] > 0]
-
-    # 版本一：带主要类型明细，信息最丰富
-    detail_parts = []
-    for name in ordered:
-        s = stats[name]
-        top = "、".join(k for k, _ in s["types"].most_common(2))
-        detail_parts.append("%s %d 条（%s）" % (name, s["count"], top))
-    text = "本月（%s）共记录工作事件 %d 条，覆盖 %d 天。其中：%s。各项运维保障工作按计划完成，响应及时。" % (
-        month_str, total, active_days, "；".join(detail_parts))
-    if len(text) <= SUMMARY_LIMIT:
-        return text
-
-    # 版本二：只列类别与条数
-    brief_parts = ["%s %d 条" % (name, stats[name]["count"]) for name in ordered]
-    text = "本月（%s）共处理工作事件 %d 条，覆盖 %d 天。其中：%s。各项运维保障工作按计划完成，处理及时。" % (
-        month_str, total, active_days, "；".join(brief_parts))
-    if len(text) <= SUMMARY_LIMIT:
-        return text
-
-    # 版本三：精简总述
-    text = "本月（%s）共处理工作事件 %d 条，覆盖 %d 天，涉及%s等类别，各项运维保障工作按计划完成。" % (
-        month_str, total, active_days, "、".join(ordered[:3]))
-    return text[:SUMMARY_LIMIT]
+    mode='compact' 精简版（严格不超 SUMMARY_LIMIT 字）；mode='detail' 详细版。
+    """
+    items = []
+    for s in data["stats"].values():
+        items.extend(s["items"])
+    return summary_gen.build_summary(year, month, items, mode=mode, limit=SUMMARY_LIMIT)
 
 
 class MonthlyReviewDialog(tk.Toplevel):
@@ -352,7 +330,12 @@ class MonthlyReviewDialog(tk.Toplevel):
         summary_card.pack(fill=tk.BOTH, expand=True, padx=12, pady=(0, 8))
         bar = ttk.Frame(summary_card)
         bar.pack(fill=tk.X, pady=(0, 4))
-        ttk.Button(bar, text="重新生成总结", command=self._regenerate_summary).pack(side=tk.LEFT)
+        ttk.Button(bar, text="生成精简版（≤200字）",
+                   command=lambda: self._regenerate_summary("compact")).pack(side=tk.LEFT)
+        ttk.Button(bar, text="生成详细版", style="Accent.TButton",
+                   command=lambda: self._regenerate_summary("detail")).pack(side=tk.LEFT, padx=(6, 0))
+        ttk.Label(bar, text="  依据本月「事件描述」「备注」自动归纳，生成后可再手动修改",
+                  style="ReviewHint.TLabel").pack(side=tk.LEFT, padx=(6, 0))
         self.count_label = ttk.Label(bar, text="0 / 200 字", style="ReviewHint.TLabel")
         self.count_label.pack(side=tk.RIGHT)
 
@@ -439,13 +422,13 @@ class MonthlyReviewDialog(tk.Toplevel):
         text = self.summary_text.get("1.0", tk.END).strip()
         n = len(text)
         self.count_label.configure(
-            text="%d / %d 字%s" % (n, SUMMARY_LIMIT, "（已超字数，请精简）" if n > SUMMARY_LIMIT else ""),
+            text="%d / %d 字%s" % (n, SUMMARY_LIMIT, "（超出 200 字，可点「生成精简版」）" if n > SUMMARY_LIMIT else ""),
             foreground="#e74c3c" if n > SUMMARY_LIMIT else "#7f8c8d")
 
-    def _regenerate_summary(self):
+    def _regenerate_summary(self, mode="compact"):
         y, m = self._current_ym
         self.summary_text.delete("1.0", tk.END)
-        self.summary_text.insert("1.0", build_summary(y, m, self._current_data))
+        self.summary_text.insert("1.0", build_summary(y, m, self._current_data, mode=mode))
         self._update_count()
 
     def _show_detail(self, name, desc):
