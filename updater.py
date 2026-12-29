@@ -560,6 +560,9 @@ class UpdateController:
         self.restore_btn.pack(side=tk.RIGHT, padx=(0, 6))
         self.progress = ttk.Progressbar(f, mode="determinate", length=160)
         self.progress.pack(side=tk.RIGHT, padx=(0, 6))
+        # 检测到新版时常驻启用，即使横幅被关掉也能随时更新
+        self.update_btn = ttk.Button(f, text="立即更新", command=self.start_download, state="disabled")
+        self.update_btn.pack(side=tk.RIGHT, padx=(0, 6))
         self.log_label = ttk.Label(parent, text="", font=("Microsoft YaHei", 8), foreground="#95a5a6",
                                    anchor="w", wraplength=900, justify="left")
         self.log_label.pack(fill=tk.X, padx=0, pady=(0, 2))
@@ -602,6 +605,7 @@ class UpdateController:
         if manual:
             self.root.after(0, lambda: self.check_btn.config(state="normal"))
         if not info:
+            self.root.after(0, lambda: self.update_btn.config(state="disabled"))
             # 网络暂时不可用：不报红、不弹窗，只在状态栏给中性提示，后台按递增间隔自动重试。
             # 把每个镜像的具体失败原因写进日志行，方便定位（不再笼统一句"无法检查"）。
             detail = " | ".join(_LAST_FETCH_ERRORS) if _LAST_FETCH_ERRORS else "无诊断信息"
@@ -629,6 +633,7 @@ class UpdateController:
         online = info.get("version", "0")
         self._set_status("线上版本 v%s · 来源 %s" % (online, src))
         if parse_version(online) > parse_version(self.current_version):
+            self.root.after(0, lambda: self.update_btn.config(state="normal"))
             if self.skipped_version == online and not manual:
                 return  # 跳过只对该版本且只对启动检查生效
             notes = info.get("notes", "")
@@ -639,7 +644,9 @@ class UpdateController:
                 btns.append(("跳过此版本", lambda: self._skip(online)))
             btns.append(("稍后再说", self.dismiss_banner))
             self.root.after(0, lambda: self._show_banner(title, msg, btns))
-        elif parse_version(online) < parse_version(self.current_version):
+        else:
+            self.root.after(0, lambda: self.update_btn.config(state="disabled"))
+        if parse_version(online) < parse_version(self.current_version):
             self._set_status("线上版本 v%s（比本机旧，可能用了测试源）· %s" % (online, src), "#e67e22")
             self.root.after(0, lambda: self.restore_btn.config(state="normal"))
             if manual:
@@ -669,9 +676,16 @@ class UpdateController:
         self.dismiss_banner()
         import tkinter as tk
         from tkinter import ttk
-        host = self.root
+        # 必须插到「抬头所在的容器」并紧跟抬头之后。若直接 pack 到 root，
+        # 由于主界面 main_frame 已先 pack(fill=BOTH, expand=True) 占满 root，
+        # 后 pack 的横幅会被挤到窗口最底部甚至裁掉，导致「立即更新」按钮看不见。
+        header = getattr(self, "header", None)
+        host = header.master if header is not None else self.root
         self.banner = ttk.Frame(host)
-        self.banner.pack(fill=tk.X, side=tk.TOP)
+        if header is not None:
+            self.banner.pack(fill=tk.X, side=tk.TOP, after=header, padx=10, pady=(0, 6))
+        else:
+            self.banner.pack(fill=tk.X, side=tk.TOP)
         top = ttk.Frame(self.banner)
         top.pack(fill=tk.X, padx=10, pady=(6, 2))
         ttk.Label(top, text=title, font=("Microsoft YaHei", 11, "bold"), foreground="#2980b9").pack(side=tk.LEFT)
@@ -697,6 +711,7 @@ class UpdateController:
         self.dismiss_banner()
         self._downloading = True
         self.check_btn.config(state="disabled")
+        self.update_btn.config(state="disabled")
         threading.Thread(target=self._do_download, daemon=True).start()
 
     def _do_download(self):

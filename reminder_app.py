@@ -22,7 +22,7 @@ from collections import Counter, defaultdict
 import monthly_review
 
 # ---------------- 版本信息 ----------------
-APP_VERSION = "2.1.2"
+APP_VERSION = "2.1.3"
 
 # ---------------- 路径解析（兼容 PyInstaller 打包） ----------------
 def app_dir():
