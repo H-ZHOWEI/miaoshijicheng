@@ -1,9 +1,10 @@
 # -*- coding: utf-8 -*-
 """
 喵时纪程 - 月末自评助手
-按考核表的 5 个类别，自动汇总本月工作事件、给出自评建议分，
-并生成 200 字以内的「工作陈述」，支持一键复制粘贴到 OA 考核表。
-纯标准库实现。
+按「自评周期」汇总工作事件：首次点击月末自评时记录当天为周期起点，
+之后每次点击都汇总「周期起点 ~ 点击当天」的全部事件（可跨月），
+按考核表 5 个类别给出自评建议分，并生成 200 字以内的「工作陈述」，
+支持一键复制粘贴到 OA 考核表。纯标准库实现。
 """
 import csv
 import datetime
@@ -93,12 +94,19 @@ def load_events(data_file):
 
 def parse_month(date_str):
     """从 '2026年12月28日' 解析出 (2026, 12)，失败返回 None。"""
+    d = parse_date(date_str)
+    return (d.year, d.month) if d else None
+
+
+def parse_date(date_str):
+    """把 '2026年12月28日' / '2026-12-28' / '2026年03月02日' 解析成 datetime.date。"""
     try:
-        parts = str(date_str or "").replace("年", "-").replace("月", "-").replace("日", "").split("-")
-        if len(parts) >= 2 and parts[0].isdigit() and parts[1].isdigit():
-            y, m = int(parts[0]), int(parts[1])
-            if 2000 <= y <= 2100 and 1 <= m <= 12:
-                return y, m
+        s = str(date_str or "").strip()
+        s = s.replace("年", "-").replace("月", "-").replace("日", "").replace("/", "-")
+        parts = [p for p in s.split("-") if p != ""]
+        if len(parts) >= 3 and all(p.isdigit() for p in parts[:3]):
+            y, m, d = int(parts[0]), int(parts[1]), int(parts[2])
+            return datetime.date(y, m, d)
     except Exception:
         pass
     return None
@@ -114,20 +122,25 @@ def available_months(events):
     return sorted(months, reverse=True)
 
 
-def collect_month(events, year, month):
-    """汇总某月数据，返回 dict：
+def collect_range(events, start_date, end_date):
+    """汇总 [start_date, end_date] 闭区间内的事件（可跨月）。
+
+    返回 dict：
        stats: {类别: {'count':条数, 'types':Counter, 'days':set, 'items':[事件]}}
-       total, all_days, day_range, unmapped
+       items: 区间内全部事件
+       total, all_days, day_range, unmapped, start, end
     """
     stats = {}
     for name, _ in CATEGORIES:
         stats[name] = {"count": 0, "types": Counter(), "days": set(), "items": []}
     all_days = set()
     unmapped = Counter()
+    items = []
     for e in events:
-        d = e.get("日期", "")
-        if parse_month(d) != (year, month):
+        d = parse_date(e.get("日期"))
+        if d is None or d < start_date or d > end_date:
             continue
+        items.append(e)
         all_days.add(d)
         cat, unknown = map_category(e.get("类型"))
         if unknown:
@@ -135,30 +148,85 @@ def collect_month(events, year, month):
         s = stats[cat]
         s["count"] += 1
         s["types"][(e.get("类型") or "").strip() or "(未分类)"] += 1
-        day_num = parse_month_day(d)
-        if day_num:
-            s["days"].add(day_num)
-        s["items"].append(e)
+        s["days"].add(d)
 
-    days_sorted = sorted(all_days, key=lambda x: parse_month_day(x) or 0)
+    days_sorted = sorted(all_days)
     return {
         "stats": stats,
+        "items": items,
         "total": sum(s["count"] for s in stats.values()),
         "all_days": all_days,
-        "day_range": ("%s ~ %s" % (days_sorted[0], days_sorted[-1])) if days_sorted else "本月暂无记录",
+        "day_range": ("%s ~ %s" % (days_sorted[0].isoformat(), days_sorted[-1].isoformat()))
+                     if days_sorted else "本期暂无记录",
         "unmapped": unmapped,
+        "start": start_date,
+        "end": end_date,
     }
 
 
+def collect_month(events, year, month):
+    """汇总某自然月（保留兼容接口）。"""
+    import calendar
+    last = calendar.monthrange(year, month)[1]
+    return collect_range(events, datetime.date(year, month, 1), datetime.date(year, month, last))
+
+
 def parse_month_day(date_str):
+    d = parse_date(date_str)
+    return d.day if d else None
+
+
+# ---------- 自评周期存档 ----------
+CYCLE_START_KEY = "_cycle_start"
+CYCLE_HISTORY_KEY = "_cycle_history"
+
+
+def load_saved(save_file):
+    """读取自评存档 JSON，失败返回空 dict。"""
+    if not save_file or not os.path.exists(save_file):
+        return {}
     try:
-        return int(str(date_str).replace("日", "").split("月")[-1])
+        with open(save_file, "r", encoding="utf-8") as f:
+            obj = json.load(f)
+        return obj if isinstance(obj, dict) else {}
     except Exception:
-        return None
+        return {}
+
+
+def write_saved(save_file, saved):
+    if not save_file:
+        return False
+    try:
+        with open(save_file, "w", encoding="utf-8") as f:
+            json.dump(saved, f, ensure_ascii=False, indent=2)
+        return True
+    except Exception:
+        return False
+
+
+def get_cycle_start(save_file, today=None):
+    """读取周期起点；首次调用时把今天记为起点并写入存档。"""
+    today = today or datetime.date.today()
+    saved = load_saved(save_file)
+    d = parse_date(saved.get(CYCLE_START_KEY)) if isinstance(saved.get(CYCLE_START_KEY), str) else None
+    if d is None:
+        d = today
+        saved[CYCLE_START_KEY] = d.isoformat()
+        write_saved(save_file, saved)
+    return d
+
+
+def set_cycle_start(save_file, day, saved=None):
+    """更新周期起点。"""
+    if save_file:
+        data = saved if saved is not None else load_saved(save_file)
+        data[CYCLE_START_KEY] = day.isoformat()
+        write_saved(save_file, data)
+    return day
 
 
 def suggest_score(count, active_days):
-    """按本月日均条数给出自评建议分（0~6 分，整数档，便于对照考核表填写）。"""
+    """按本周期日均条数给出自评建议分（0~6 分，整数档，便于对照考核表填写）。"""
     if count <= 0:
         return 0.0
     per_day = count / max(1, active_days)
@@ -172,25 +240,27 @@ def suggest_score(count, active_days):
 
 
 def build_summary(year, month, data, mode="compact"):
-    """生成「工作陈述」草稿：依据本月每条记录的「事件描述」「备注」归纳成段。
+    """生成「工作陈述」草稿：依据本周期每条记录的「事件描述」「备注」归纳成段。
 
     mode='compact' 精简版（严格不超 SUMMARY_LIMIT 字）；mode='detail' 详细版。
     """
-    items = []
-    for s in data["stats"].values():
-        items.extend(s["items"])
+    items = data.get("items")
+    if items is None:
+        items = []
+        for s in data["stats"].values():
+            items.extend(s["items"])
     return summary_gen.build_summary(year, month, items, mode=mode, limit=SUMMARY_LIMIT)
 
 
 class MonthlyReviewDialog(tk.Toplevel):
-    """月末自评窗口：5 类统计 + 建议分 + 自评输入 + 200 字内工作陈述 + 一键复制"""
+    """月末自评窗口：按「周期起点 ~ 今天」汇总，5 类统计 + 建议分 + 200 字内工作陈述 + 一键复制"""
 
     def __init__(self, parent, app):
         super().__init__(parent)
         self.app = app
         self.title("月末自评助手 - 喵时纪程")
-        self.geometry("980x700")
-        self.minsize(860, 620)
+        self.geometry("980x720")
+        self.minsize(860, 640)
         self.transient(parent)
         self.grab_set()
 
@@ -200,44 +270,38 @@ class MonthlyReviewDialog(tk.Toplevel):
 
         # 事件源：优先用内存中已加载的最新事件，回退到文件
         self.events = getattr(app, "events", None) or load_events(self.data_file)
-        months = available_months(self.events)
-        now = datetime.datetime.now()
-        default_ym = (now.year, now.month) if (now.year, now.month) in months else (
-            months[0] if months else (now.year, now.month))
-        self.month_var = tk.StringVar(value="%04d-%02d" % default_ym)
+        self.today = datetime.date.today()
+        # 首次打开时以当天为周期起点；之后一直沿用，直到用户手动「开启新周期」
+        self.cycle_start = get_cycle_start(self.save_file, self.today)
+        self.start_var = tk.StringVar(value=self.cycle_start.isoformat())
         self.score_vars = {}
         self.summary_text = None
         self.count_label = None
         self.info_label = None
         self.total_label = None
+        self.range_label = None
 
         self._build_ui()
         self._refresh()
 
     # ---------- 存档 ----------
     def _load_saved(self):
-        if not self.save_file or not os.path.exists(self.save_file):
-            return {}
-        try:
-            with open(self.save_file, "r", encoding="utf-8") as f:
-                return json.load(f)
-        except Exception:
-            return {}
+        return load_saved(self.save_file)
 
     def _save_current(self):
         if not self.save_file:
-            return
-        key = self.month_var.get()
+            return False
+        key = self.cycle_start.isoformat()
         rec = self.saved.get(key, {})
+        if not isinstance(rec, dict):
+            rec = {}
         rec["scores"] = {name: self.score_vars[name].get() for name, _ in CATEGORIES}
         rec["summary"] = self.summary_text.get("1.0", tk.END).strip()
+        rec["period_end"] = self.today.isoformat()
+        rec["total"] = getattr(self, "_current_data", {}).get("total", 0)
         self.saved[key] = rec
-        try:
-            with open(self.save_file, "w", encoding="utf-8") as f:
-                json.dump(self.saved, f, ensure_ascii=False, indent=2)
-            return True
-        except Exception:
-            return False
+        self.saved[CYCLE_START_KEY] = key
+        return write_saved(self.save_file, self.saved)
 
     # ---------- 界面 ----------
     def _build_ui(self):
@@ -247,20 +311,24 @@ class MonthlyReviewDialog(tk.Toplevel):
         style.configure("ReviewHead.TLabel", font=("Microsoft YaHei", 10, "bold"), foreground="#2c3e50")
         style.configure("ReviewTotal.TLabel", font=("Microsoft YaHei", 12, "bold"), foreground="#c0392b")
 
-        top = ttk.Frame(self, padding=(12, 10, 12, 6))
+        top = ttk.Frame(self, padding=(12, 10, 12, 4))
         top.pack(fill=tk.X)
         ttk.Label(top, text="月末自评助手", style="ReviewTitle.TLabel").pack(side=tk.LEFT)
-        ttk.Label(top, text="  根据本月记录自动汇总，填好自评分与工作陈述后一键复制",
+        ttk.Label(top, text="  按「周期起始日 ~ 今天」汇总记录（可跨月），填好自评分与工作陈述后一键复制",
                   style="ReviewHint.TLabel").pack(side=tk.LEFT, padx=(6, 0))
-        ttk.Label(top, text="月份:", style="ReviewHead.TLabel").pack(side=tk.RIGHT, padx=(6, 4))
-        months = available_months(self.events)
-        month_vals = sorted(set(["%04d-%02d" % (y, m) for y, m in months] +
-                                [self.month_var.get()]), reverse=True)
-        month_combo = ttk.Combobox(top, textvariable=self.month_var, values=month_vals,
-                                   width=10, state="readonly")
-        month_combo.pack(side=tk.RIGHT)
-        month_combo.bind("<<ComboboxSelected>>", lambda _e: self._refresh())
-        ttk.Button(top, text="重新生成", command=self._refresh).pack(side=tk.RIGHT, padx=(0, 8))
+
+        period_bar = ttk.Frame(self, padding=(12, 4, 12, 2))
+        period_bar.pack(fill=tk.X)
+        ttk.Label(period_bar, text="自评周期起始日：", style="ReviewHead.TLabel").pack(side=tk.LEFT)
+        start_entry = ttk.Entry(period_bar, textvariable=self.start_var, width=12)
+        start_entry.pack(side=tk.LEFT)
+        start_entry.bind("<Return>", lambda _e: self._apply_start())
+        ttk.Button(period_bar, text="应用起始日", command=self._apply_start).pack(side=tk.LEFT, padx=(4, 10))
+        self.range_label = ttk.Label(period_bar, text="", style="ReviewHead.TLabel", foreground="#2980b9")
+        self.range_label.pack(side=tk.LEFT)
+        ttk.Button(period_bar, text="开启新周期", command=self._start_new_cycle).pack(side=tk.RIGHT, padx=(6, 0))
+        ttk.Button(period_bar, text="重新生成", command=self._refresh).pack(side=tk.RIGHT)
+        ttk.Label(period_bar, text="统计截止：今天  ", style="ReviewHint.TLabel").pack(side=tk.RIGHT, padx=(0, 6))
 
         self.info_label = ttk.Label(self, text="", style="ReviewHint.TLabel", padding=(12, 0, 12, 6))
         self.info_label.pack(fill=tk.X)
@@ -271,7 +339,7 @@ class MonthlyReviewDialog(tk.Toplevel):
 
         head = ttk.Frame(table_card)
         head.pack(fill=tk.X, pady=(0, 4))
-        cols = [(0, "类别", 24), (1, "本月条数", 9), (2, "覆盖天数", 9),
+        cols = [(0, "类别", 24), (1, "本期条数", 9), (2, "覆盖天数", 9),
                 (3, "主要涉及", 34), (4, "满分", 7), (5, "建议分", 8), (6, "自评分数", 10), (7, "明细", 7)]
         for idx, text, width in cols:
             ttk.Label(head, text=text, style="ReviewHead.TLabel", width=width,
@@ -334,7 +402,7 @@ class MonthlyReviewDialog(tk.Toplevel):
                    command=lambda: self._regenerate_summary("compact")).pack(side=tk.LEFT)
         ttk.Button(bar, text="生成详细版", style="Accent.TButton",
                    command=lambda: self._regenerate_summary("detail")).pack(side=tk.LEFT, padx=(6, 0))
-        ttk.Label(bar, text="  依据本月「事件描述」「备注」自动归纳，生成后可再手动修改",
+        ttk.Label(bar, text="  依据本周期「事件描述」「备注」自动归纳，生成后可再手动修改",
                   style="ReviewHint.TLabel").pack(side=tk.LEFT, padx=(6, 0))
         self.count_label = ttk.Label(bar, text="0 / 200 字", style="ReviewHint.TLabel")
         self.count_label.pack(side=tk.RIGHT)
@@ -355,27 +423,74 @@ class MonthlyReviewDialog(tk.Toplevel):
         ttk.Button(bottom, text="复制自评分数", command=self._copy_scores).pack(side=tk.LEFT, padx=4)
         ttk.Button(bottom, text="复制工作陈述", command=self._copy_summary).pack(side=tk.LEFT, padx=4)
         ttk.Button(bottom, text="复制全部", command=self._copy_all).pack(side=tk.LEFT, padx=4)
-        ttk.Button(bottom, text="保存本月", command=self._save_and_notify).pack(side=tk.LEFT, padx=4)
+        ttk.Button(bottom, text="保存本周期", command=self._save_and_notify).pack(side=tk.LEFT, padx=4)
         ttk.Button(bottom, text="关闭", command=self.destroy).pack(side=tk.RIGHT, padx=4)
+
+    # ---------- 周期操作 ----------
+    def _apply_start(self):
+        old = self.cycle_start.isoformat()
+        self._refresh()
+        if self.cycle_start.isoformat() != old:
+            messagebox.showinfo("已更新周期", "自评周期已改为 %s ~ %s，统计与建议分已刷新。" % (
+                self.cycle_start.isoformat(), self.today.isoformat()), parent=self)
+
+    def _start_new_cycle(self):
+        if not messagebox.askyesno(
+                "开启新周期",
+                "确定以今天（%s）作为新的自评周期起点吗？\n\n"
+                "当前周期（%s ~ %s）的分数与陈述会归档保存，之后统计将从今天重新开始。" % (
+                    self.today.isoformat(), self.cycle_start.isoformat(),
+                    (self.today - datetime.timedelta(days=1)).isoformat()),
+                parent=self):
+            return
+        # 归档当前周期
+        key = self.cycle_start.isoformat()
+        rec = self.saved.get(key, {})
+        if isinstance(rec, dict):
+            history = self.saved.get(CYCLE_HISTORY_KEY)
+            if not isinstance(history, list):
+                history = []
+            history.append({
+                "start": key,
+                "end": (self.today - datetime.timedelta(days=1)).isoformat(),
+                "scores": rec.get("scores", {}),
+                "summary": rec.get("summary", ""),
+                "total": rec.get("total", 0),
+            })
+            self.saved[CYCLE_HISTORY_KEY] = history
+        self.cycle_start = set_cycle_start(self.save_file, self.today, self.saved)
+        self.start_var.set(self.cycle_start.isoformat())
+        self.saved = self._load_saved()
+        self._refresh()
+        messagebox.showinfo("已开启新周期", "新周期从 %s 开始，共 0 条记录。" % self.today.isoformat(), parent=self)
 
     # ---------- 数据刷新 ----------
     def _refresh(self):
-        try:
-            y, m = [int(x) for x in self.month_var.get().split("-")]
-        except Exception:
+        start = parse_date(self.start_var.get())
+        if start is None:
+            messagebox.showwarning("日期格式不对", "请按 YYYY-MM-DD 填写周期起始日，例如 2026-11-28。", parent=self)
+            self.start_var.set(self.cycle_start.isoformat())
             return
-        data = collect_month(self.events, y, m)
+        if start > self.today:
+            messagebox.showwarning("日期超出范围", "周期起始日不能晚于今天。", parent=self)
+            self.start_var.set(self.cycle_start.isoformat())
+            return
+        self.cycle_start = set_cycle_start(self.save_file, start, self.saved)
+        data = collect_range(self.events, start, self.today)
         self._current_data = data
-        self._current_ym = (y, m)
+        self._current_ym = (start.year, start.month)
         self._suggestions = {}
 
-        info = "本月共 %d 条记录，覆盖 %d 天（%s）" % (
+        self.range_label.configure(text="统计区间：%s ~ %s" % (start.isoformat(), self.today.isoformat()))
+        info = "本周期共 %d 条记录，覆盖 %d 天（实际有记录：%s）" % (
             data["total"], len(data["all_days"]), data["day_range"])
         if data["unmapped"]:
             info += "  ·  未预设类型已归入第5类：%s" % "、".join(data["unmapped"].keys())
         self.info_label.configure(text=info)
 
-        saved_rec = self.saved.get(self.month_var.get(), {})
+        saved_rec = self.saved.get(start.isoformat(), {})
+        if not isinstance(saved_rec, dict):
+            saved_rec = {}
         saved_scores = saved_rec.get("scores", {})
 
         for name, _ in CATEGORIES:
@@ -399,7 +514,7 @@ class MonthlyReviewDialog(tk.Toplevel):
         self._update_total()
 
         saved_summary = saved_rec.get("summary")
-        summary = saved_summary if saved_summary else build_summary(y, m, data)
+        summary = saved_summary if saved_summary else build_summary(start.year, start.month, data)
         self.summary_text.delete("1.0", tk.END)
         self.summary_text.insert("1.0", summary)
         self._update_count()
@@ -437,11 +552,12 @@ class MonthlyReviewDialog(tk.Toplevel):
             return
         items = data["stats"][name]["items"]
         win = tk.Toplevel(self)
-        win.title("%s - 本月事件明细" % name)
+        win.title("%s - 本期事件明细" % name)
         win.geometry("760x480")
         win.transient(self)
         win.grab_set()
-        ttk.Label(win, text="%s：%s  （本月 %d 条）" % (name, desc, len(items)),
+        ttk.Label(win, text="%s：%s  （本周期 %d 条，%s ~ %s）" % (
+            name, desc, len(items), self.cycle_start.isoformat(), self.today.isoformat()),
                   font=("Microsoft YaHei", 10, "bold"), padding=(10, 8)).pack(fill=tk.X)
         frame = ttk.Frame(win, padding=(10, 0))
         frame.pack(fill=tk.BOTH, expand=True)
@@ -491,11 +607,80 @@ class MonthlyReviewDialog(tk.Toplevel):
 
     def _save_and_notify(self):
         if self._save_current():
-            messagebox.showinfo("已保存", "本月自评已保存，下次打开同一月份会自动恢复。", parent=self)
+            messagebox.showinfo("已保存", "本周期自评已保存，同一周期内再次打开会自动恢复并汇总到当天。", parent=self)
         else:
             messagebox.showwarning("保存失败", "无法写入自评存档文件，但复制功能不受影响。", parent=self)
 
 
+class ReviewConfirmDialog(tk.Toplevel):
+    """防误触二次确认弹窗：先显示统计区间与条数，确认按钮带倒计时，防止连点误进。"""
+
+    def __init__(self, parent, app, on_confirm, delay_ms=2000):
+        super().__init__(parent)
+        self.title("防误触确认 - 月末自评")
+        self.resizable(False, False)
+        self.transient(parent)
+        self.grab_set()
+        self.withdraw()
+        self.on_confirm = on_confirm
+
+        data_file = getattr(app, "DATA_FILE", None)
+        save_file = os.path.join(os.path.dirname(data_file), "自评记录.json") if data_file else None
+        events = getattr(app, "events", None) or load_events(data_file)
+        today = datetime.date.today()
+        start = get_cycle_start(save_file, today)
+        total = collect_range(events, start, today)["total"]
+        days = (today - start).days + 1
+
+        body = ttk.Frame(self, padding=(18, 16, 18, 10))
+        body.pack(fill=tk.BOTH, expand=True)
+        ttk.Label(body, text="确定要打开「月末自评」吗？",
+                  font=("Microsoft YaHei", 12, "bold"), foreground="#2c3e50").pack(anchor=tk.W)
+        ttk.Label(body, text="（防误触确认：点错可直接关闭本窗口）",
+                  font=("Microsoft YaHei", 9), foreground="#7f8c8d").pack(anchor=tk.W, pady=(2, 10))
+        info = ttk.Frame(body, padding=(8, 4), relief=tk.GROOVE, borderwidth=1)
+        info.pack(fill=tk.X, pady=(0, 10))
+        ttk.Label(info, text="自评周期：%s ~ %s（共 %d 天）" % (start.isoformat(), today.isoformat(), days),
+                  font=("Microsoft YaHei", 10)).pack(anchor=tk.W, pady=2)
+        ttk.Label(info, text="区间内记录：%d 条" % total,
+                  font=("Microsoft YaHei", 10, "bold"), foreground="#2980b9").pack(anchor=tk.W, pady=2)
+        ttk.Label(body, text="进入后可修改周期起始日或开启新周期。",
+                  font=("Microsoft YaHei", 9), foreground="#7f8c8d").pack(anchor=tk.W)
+
+        btns = ttk.Frame(body)
+        btns.pack(fill=tk.X, pady=(12, 0))
+        self.confirm_btn = ttk.Button(btns, text="确认打开", style="Accent.TButton",
+                                      command=self._confirm, state=tk.DISABLED)
+        self.confirm_btn.pack(side=tk.RIGHT, padx=(8, 0))
+        ttk.Button(btns, text="取消", command=self.destroy).pack(side=tk.RIGHT)
+        self.bind("<Escape>", lambda _e: self.destroy())
+        self.protocol("WM_DELETE_WINDOW", self.destroy)
+
+        self.update_idletasks()
+        w, h = self.winfo_reqwidth(), self.winfo_reqheight()
+        x = max(0, (parent.winfo_screenwidth() - w) // 2)
+        y = max(0, (parent.winfo_screenheight() - h) // 2)
+        self.geometry("%dx%d+%d+%d" % (w, h, x, y))
+        self.deiconify()
+
+        self._left = (delay_ms + 999) // 1000
+        self._tick()
+
+    def _tick(self):
+        if self._left > 0:
+            self.confirm_btn.configure(state=tk.DISABLED, text="确认打开（%d 秒）" % self._left)
+            self._left -= 1
+            self.after(1000, self._tick)
+        else:
+            self.confirm_btn.configure(state=tk.NORMAL, text="确认打开月末自评")
+
+    def _confirm(self):
+        cb = self.on_confirm
+        self.destroy()
+        if cb:
+            cb()
+
+
 def open_monthly_review(parent, app):
-    """供主界面按钮调用。"""
-    return MonthlyReviewDialog(parent, app)
+    """供主界面按钮调用：先经过防误触二次确认，再打开月末自评窗口。"""
+    return ReviewConfirmDialog(parent, app, lambda: MonthlyReviewDialog(parent, app))
